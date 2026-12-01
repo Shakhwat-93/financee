@@ -17,6 +17,7 @@ public class PaymentNotificationListener extends NotificationListenerService {
     public static final String PREFS_NAME = "hisab_autocatch_prefs";
     public static final String KEY_ENABLED = "enabled";
     public static final String KEY_AUTO_POST = "auto_post";
+    public static final String KEY_SHOW_NOTIF = "show_notif";
     public static final String KEY_QUEUE = "pending_queue";
 
     private static String lastSig = "";
@@ -93,6 +94,9 @@ public class PaymentNotificationListener extends NotificationListenerService {
 
         // Persist to queue first so nothing is lost if app is closed
         enqueueEvent(this, parsed);
+
+        // Fire premium native Android heads-up notification
+        HisabNotificationHelper.showTransactionAlert(this, parsed);
 
         // If Capacitor bridge is live, push immediately
         AutoCatchPlugin.emitLiveEvent(parsed);
@@ -219,6 +223,23 @@ public class PaymentNotificationListener extends NotificationListenerService {
             return arr;
         } catch (Exception e) {
             return new JSONArray();
+        }
+    }
+
+    public static synchronized void removeFromQueue(Context ctx, String eventId) {
+        if (ctx == null || eventId == null) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        try {
+            JSONArray arr = new JSONArray(prefs.getString(KEY_QUEUE, "[]"));
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj != null && !eventId.equals(obj.optString("id"))) {
+                    next.put(obj);
+                }
+            }
+            prefs.edit().putString(KEY_QUEUE, next.toString()).apply();
+        } catch (Exception ignored) {
         }
     }
 }

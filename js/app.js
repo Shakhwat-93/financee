@@ -1848,31 +1848,38 @@
   function openAutoCatchSettings() {
     var isEn = window.I18n && window.I18n.lang() === 'en';
     var eng = window.AutoCatchEngine;
-    var cfg = eng ? eng.getConfig() : { enabled: true, autoPost: true, granted: false };
+    var cfg = eng ? eng.getConfig() : { enabled: true, autoPost: true, showNotif: true, granted: false, postGranted: false };
     var native = eng && eng.isNative();
-    var badgeCls = !native ? ' warn' : (cfg.granted ? ' ok' : ' err');
+    var allReady = native && cfg.granted && cfg.postGranted;
+    var badgeCls = !native ? ' warn' : (allReady ? ' ok' : ' err');
     var badgeTxt = !native
       ? (isEn ? 'Android APK Required for Live Listener (Simulator Ready)' : 'লাইভ রিডিংয়ের জন্য Android APK লাগবে (টেস্টার চালু আছে)')
-      : (cfg.granted
-        ? (isEn ? 'Active · Notification Access Granted' : 'চালু আছে · নোটিফিকেশন পারমিশন OK')
-        : (isEn ? 'Permission Needed · Tap below to allow' : 'পারমিশন দেওয়া নেই · নিচের বাটনে চাপুন'));
+      : (allReady
+        ? (isEn ? 'Active · All Notification Permissions OK' : 'চালু আছে · সব নোটিফিকেশন পারমিশন OK')
+        : (isEn ? 'Action Required · Allow permissions below' : 'পারমিশন প্রয়োজন · নিচের বাটনগুলো অ্যালাউ করুন'));
 
     openModal(
-      '<h3 class="m-title">' + (isEn ? 'Live Auto-Catch' : 'অটো নোটিফিকেশন ক্যাচ') + '</h3>' +
-      '<p class="m-sub">' + (isEn ? 'Automatically captures Cash In, Add Money & Cash Out from bKash, Nagad, Rocket, Upay & Bank notifications.' : 'bKash, Nagad, Rocket, Upay বা ব্যাংকের নোটিফিকেশন এলেই ক্যাশ ইন (আয়) ও ক্যাশ আউট (খরচ) অটোমেটিক সেভ হবে।') + '</p>' +
+      '<h3 class="m-title">' + (isEn ? 'Live Auto-Catch & Alerts' : 'প্রিমিয়াম নোটিফিকেশন সিস্টেম') + '</h3>' +
+      '<p class="m-sub">' + (isEn ? 'Detects bKash, Nagad, Rocket, Upay & Bank transactions and sends instant premium mobile alerts.' : 'bKash, Nagad, Rocket, Upay বা ব্যাংকের লেনদেন ডিটেক্ট হলেই মোবাইলে প্রিমিয়াম নোটিফিকেশন আসবে ও অটো-সেভ হবে।') + '</p>' +
       '<div class="cloud-badge' + badgeCls + '"><i></i><span>' + esc(badgeTxt) + '</span></div>' +
-      (native && !cfg.granted ? '<div style="margin-top:14px"><button class="btn-dark" id="acPermBtn">' + (isEn ? 'Grant Notification Access' : 'নোটিফিকেশন পারমিশন দিন') + '</button></div>' : '') +
+      (native && !cfg.granted ? '<div style="margin-top:12px"><button class="btn-dark" id="acPermBtn">' + (isEn ? '1. Allow Notification Access (Read)' : '১. নোটিফিকেশন রিড পারমিশন দিন') + '</button></div>' : '') +
+      (native && !cfg.postGranted ? '<div style="margin-top:8px"><button class="btn-success" id="acPostBtn">' + (isEn ? '2. Allow Mobile Alert Popups' : '২. প্রিমিয়াম অ্যালার্ট পারমিশন দিন') + '</button></div>' : '') +
       '<div class="p-sec"><span class="p-lbl">' + (isEn ? 'Auto-Catch Status' : 'অটো-ক্যাচ চালু / বন্ধ') + '</span>' +
       '<div class="chips chips-tight" id="acEnChips">' +
       '<button class="chip ' + (cfg.enabled ? 'on' : '') + '" data-ace="1">' + (isEn ? 'Enabled' : 'চালু') + '</button>' +
       '<button class="chip ' + (!cfg.enabled ? 'on' : '') + '" data-ace="0">' + (isEn ? 'Paused' : 'বন্ধ') + '</button>' +
+      '</div></div>' +
+      '<div class="p-sec"><span class="p-lbl">' + (isEn ? 'Premium Mobile Alert Banner' : 'মোবাইলে প্রিমিয়াম নোটিফিকেশন অ্যালার্ট') + '</span>' +
+      '<div class="chips chips-tight" id="acNotifChips">' +
+      '<button class="chip ' + (cfg.showNotif !== false ? 'on' : '') + '" data-acn="1">' + (isEn ? 'On (Heads-Up)' : 'চালু (হেডস-আপ)') + '</button>' +
+      '<button class="chip ' + (cfg.showNotif === false ? 'on' : '') + '" data-acn="0">' + (isEn ? 'Silent' : 'বন্ধ') + '</button>' +
       '</div></div>' +
       '<div class="p-sec"><span class="p-lbl">' + (isEn ? 'Save Mode' : 'সেভ করার ধরন') + '</span>' +
       '<div class="chips chips-tight" id="acModeChips">' +
       '<button class="chip ' + (cfg.autoPost ? 'on' : '') + '" data-acm="1">' + (isEn ? 'Auto-Save Instantly' : 'সরাসরি অটো-সেভ') + '</button>' +
       '<button class="chip ' + (!cfg.autoPost ? 'on' : '') + '" data-acm="0">' + (isEn ? 'Review Before Save' : 'রিভিউ করে সেভ') + '</button>' +
       '</div></div>' +
-      '<div class="p-sec"><span class="p-lbl">' + (isEn ? 'Live Simulator (Test Now)' : 'লাইভ টেস্ট করুন') + '</span>' +
+      '<div class="p-sec"><span class="p-lbl">' + (isEn ? 'Test Premium Notification Now' : 'প্রিমিয়াম নোটিফিকেশন টেস্ট করুন') + '</span>' +
       '<div class="opt-chips" id="acTestBtns">' +
       '<button class="opt plain" data-act="bk_in">bKash Cash In +1,000</button>' +
       '<button class="opt plain" data-act="ng_out">Nagad Cash Out −500</button>' +
@@ -1886,11 +1893,24 @@
           eng.openPermissionSettings();
           toast(isEn ? 'Enable "হিসাব খাতা Auto-Catch" then return' : '"হিসাব খাতা Auto-Catch" চালু করে ফিরে আসুন');
         };
+        var postB = $('#acPostBtn', root);
+        if (postB) postB.onclick = function () {
+          eng.requestPostPermission().then(function () {
+            toast(isEn ? 'Alert permission requested!' : 'অ্যালার্ট পারমিশন Allow করুন!');
+            setTimeout(function () { closeModal(); setTimeout(openAutoCatchSettings, 250); }, 900);
+          });
+        };
         $('#acEnChips', root).onclick = function (e) {
           var b = e.target.closest('[data-ace]'); if (!b) return;
           vib(6);
           $$('#acEnChips .chip', root).forEach(function (c) { c.classList.toggle('on', c === b); });
           eng.setConfig({ enabled: b.dataset.ace === '1' });
+        };
+        $('#acNotifChips', root).onclick = function (e) {
+          var b = e.target.closest('[data-acn]'); if (!b) return;
+          vib(6);
+          $$('#acNotifChips .chip', root).forEach(function (c) { c.classList.toggle('on', c === b); });
+          eng.setConfig({ showNotif: b.dataset.acn === '1' });
         };
         $('#acModeChips', root).onclick = function (e) {
           var b = e.target.closest('[data-acm]'); if (!b) return;

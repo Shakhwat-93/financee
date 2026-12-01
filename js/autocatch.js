@@ -13,7 +13,7 @@
   var listeners = new Set();
   var onAutoAddedCb = null;
 
-  var cfg = loadJSON(CFG_KEY, { enabled: true, autoPost: true, granted: false });
+  var cfg = loadJSON(CFG_KEY, { enabled: true, autoPost: true, showNotif: true, granted: false, postGranted: false });
   var seenIds = loadJSON(SEEN_KEY, []);
   var reviewQueue = loadJSON(REV_KEY, []);
 
@@ -148,7 +148,11 @@
       saveJSON(CFG_KEY, cfg);
       emit();
       if (isNative()) {
-        return getPlugin().setConfig({ enabled: !!cfg.enabled, autoPost: !!cfg.autoPost }).then(function (res) {
+        return getPlugin().setConfig({
+          enabled: !!cfg.enabled,
+          autoPost: !!cfg.autoPost,
+          showNotif: cfg.showNotif !== false
+        }).then(function (res) {
           cfg = Object.assign({}, cfg, res || {});
           saveJSON(CFG_KEY, cfg);
           emit();
@@ -160,6 +164,15 @@
     openPermissionSettings: function () {
       if (isNative()) return getPlugin().openPermissionSettings();
       return Promise.resolve();
+    },
+    requestPostPermission: function () {
+      if (isNative()) {
+        return getPlugin().requestPostPermission().then(function (res) {
+          setTimeout(refreshConfig, 700);
+          return res;
+        });
+      }
+      return Promise.resolve({ postGranted: true });
     },
     approveReview: function (id) {
       var idx = reviewQueue.findIndex(function (x) { return x.id === id; });
