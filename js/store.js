@@ -82,15 +82,30 @@
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
   }
   function loadCloud() {
+    var def = {
+      url: DEFAULT_CLOUD_URL,
+      secret: DEFAULT_CLOUD_SECRET,
+      lastSync: 0,
+      pendingPush: false,
+      hasSyncedOnce: false,
+      deletedIds: []
+    };
     try {
       var raw = localStorage.getItem(CLOUD_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
-        if (parsed.disconnected) return { url: '', secret: DEFAULT_CLOUD_SECRET, lastSync: 0, pendingPush: false, disconnected: true };
-        return Object.assign({ url: DEFAULT_CLOUD_URL, secret: DEFAULT_CLOUD_SECRET, lastSync: 0, pendingPush: false }, parsed);
+        if (parsed.disconnected) return Object.assign({}, def, { url: '', disconnected: true });
+        var merged = Object.assign({}, def, parsed);
+        // Auto-migrate empty or legacy broken Apps Script URL to the verified default
+        if (!merged.url || merged.url.indexOf('AKfycbysRtOYS') >= 0) {
+          merged.url = DEFAULT_CLOUD_URL;
+          merged.secret = DEFAULT_CLOUD_SECRET;
+        }
+        if (!Array.isArray(merged.deletedIds)) merged.deletedIds = [];
+        return merged;
       }
     } catch (e) { /* ignore */ }
-    return { url: DEFAULT_CLOUD_URL, secret: DEFAULT_CLOUD_SECRET, lastSync: 0, pendingPush: false };
+    return def;
   }
   function saveCloud() {
     try { localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud)); } catch (e) { /* ignore */ }
@@ -101,12 +116,40 @@
   }
   function emit() { listeners.forEach(function (fn) { try { fn(state); } catch (e) { console.error(e); } }); }
 
+  function mergeById(remoteArr, localArr, deletedSet) {
+    var map = Object.create(null);
+    var order = [];
+    (remoteArr || []).forEach(function (item) {
+      if (!item || !item.id) return;
+      if (deletedSet && deletedSet.has(item.id)) return;
+      map[item.id] = item;
+      order.push(item.id);
+    });
+    (localArr || []).forEach(function (item) {
+      if (!item || !item.id) return;
+      if (deletedSet && deletedSet.has(item.id)) return;
+      if (!map[item.id]) {
+        map[item.id] = item;
+        order.push(item.id);
+      } else if (cloud.pendingPush) {
+        // Local has unsynced edits: keep local version
+        map[item.id] = Object.assign({}, map[item.id], item);
+      }
+    });
+    return order.map(function (id) { return map[id]; });
+  }
+
   function pushToCloud() {
     if (!cloud.url) return Promise.resolve({ skipped: true });
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       cloud.pendingPush = true; saveCloud();
       emitSync('offline', 'অফলাইন — ইন্টারনেট এলে অটো সিঙ্ক হবে');
       return Promise.resolve({ offline: true });
+    }
+    // Safety guard: never overwrite Google Sheet before completing at least one pull/merge
+    if (!cloud.hasSyncedOnce) {
+      cloud.pendingPush = true; saveCloud();
+      return pullFromCloud();
     }
     if (isPushing) {
       needAnotherPush = true;
@@ -130,6 +173,7 @@
           return Promise.reject(new Error(errMsg));
         }
         cloud.pendingPush = false;
+        cloud.deletedIds = [];
         cloud.lastSync = Date.now();
         saveCloud();
         emitSync('synced', 'গুগল শিটে সেভড');
@@ -155,14 +199,12 @@
     pushTimer = setTimeout(function () { pushToCloud().catch(function () { /* handled via emitSync */ }); }, 600);
   }
 
-  function pullFromCloud() {
+  function pullFromCloud(opts) {
+    var forceRemote = opts && opts.forceRemote;
     if (!cloud.url) return Promise.resolve({ skipped: true });
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       emitSync('offline', 'অফলাইন মোডে চলছে');
       return Promise.resolve({ offline: true });
-    }
-    if (cloud.pendingPush) {
-      return pushToCloud();
     }
     emitSync('syncing', 'গুগল শিট থেকে লোড হচ্ছে…');
     var sep = cloud.url.indexOf('?') >= 0 ? '&' : '?';
@@ -176,26 +218,56 @@
           return Promise.reject(new Error(errMsg));
         }
         var remote = json.data;
+        cloud.hasSyncedOnce = true;
+
         if (remote && remote.empty) {
-          // নতুন ফাঁকা শিট: লোকাল ডেটা দিয়ে শিটটি ইনিশিয়ালাইজ করুন
-          return pushToCloud();
+          saveCloud();
+          if (state && state.entries && state.entries.length > 0) {
+            return pushToCloud();
+          }
+          cloud.lastSync = Date.now();
+          saveCloud();
+          emitSync('synced', 'গুগল শিটের সাথে সিঙ্কড');
+          return state;
         }
+
         if (remote && Array.isArray(remote.entries)) {
+          var delSet = forceRemote ? new Set() : new Set(cloud.deletedIds || []);
+          var mergedEntries = forceRemote
+            ? remote.entries
+            : mergeById(remote.entries, state.entries, delSet);
+          var mergedServices = (Array.isArray(remote.services) && remote.services.length)
+            ? (forceRemote ? remote.services : mergeById(remote.services, state.services, null))
+            : state.services;
+          var mergedClients = forceRemote
+            ? (remote.clients || [])
+            : mergeById(remote.clients || [], state.clients || [], null);
+
+          var remoteCount = remote.entries.length;
+          var hadLocalAdditions = !forceRemote && (mergedEntries.length !== remoteCount || cloud.pendingPush || (cloud.deletedIds && cloud.deletedIds.length > 0));
+
           state = {
             version: remote.version || 1,
             demo: false,
-            profile: remote.profile || { name: '' },
-            settings: remote.settings || { currency: 'BDT' },
-            services: Array.isArray(remote.services) && remote.services.length ? remote.services : state.services,
-            clients: Array.isArray(remote.clients) ? remote.clients : [],
-            expenseCats: EXPENSE_CATS,
-            entries: remote.entries
+            profile: Object.assign({}, state.profile || {}, remote.profile || {}),
+            settings: Object.assign({ currency: 'BDT', lang: 'bn' }, state.settings || {}, remote.settings || {}),
+            services: mergedServices,
+            clients: mergedClients,
+            expenseCats: (state.expenseCats && state.expenseCats.length >= EXPENSE_CATS.length) ? state.expenseCats : EXPENSE_CATS,
+            recurring: state.recurring || [],
+            entries: mergedEntries
           };
           var cleaned = stripDemo(state);
           save();
           emit();
-          if (cleaned) schedulePush();
+
+          if (hadLocalAdditions || cleaned) {
+            saveCloud();
+            return pushToCloud().then(function () { return state; });
+          }
         }
+        cloud.pendingPush = false;
+        cloud.deletedIds = [];
         cloud.lastSync = Date.now();
         saveCloud();
         emitSync('synced', 'গুগল শিটের সাথে সিঙ্কড');
@@ -215,8 +287,15 @@
 
   if (typeof window !== 'undefined') {
     window.addEventListener('online', function () {
-      if (cloud.url && cloud.pendingPush) {
-        pushToCloud().catch(function () { /* handled */ });
+      if (cloud.url) {
+        pullFromCloud().catch(function () { /* handled */ });
+      }
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && cloud.url) {
+        if (Date.now() - (cloud.lastSync || 0) > 30000) {
+          pullFromCloud().catch(function () { /* handled */ });
+        }
       }
     });
   }
@@ -311,9 +390,9 @@
       return Promise.resolve();
     },
 
-    syncNow: function () {
+    syncNow: function (opts) {
       if (!cloud.url) return Promise.reject(new Error('গুগল শিট কানেক্ট করা নেই'));
-      return pullFromCloud();
+      return pullFromCloud(opts);
     },
 
     getSyncStatus: function () { return syncStatus; },
@@ -345,6 +424,9 @@
 
     deleteEntry: function (id) {
       state.entries = state.entries.filter(function (x) { return x.id !== id; });
+      if (!Array.isArray(cloud.deletedIds)) cloud.deletedIds = [];
+      if (cloud.deletedIds.indexOf(id) < 0) cloud.deletedIds.push(id);
+      saveCloud();
       commit();
       return Promise.resolve();
     },

@@ -415,13 +415,22 @@
     }).sort(function (a, b) { return b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0); });
 
     var box = $('#txList');
+    var isEn = window.I18n && window.I18n.lang() === 'en';
+    var pm = ui.month.m - 1, py = ui.month.y;
+    if (pm < 0) { pm = 11; py--; }
+    var prevCount = monthEntries(monthKey(py, pm)).length;
+    var prevHint = (ui.scope === 'month' && ui.txFilter === 'all' && !q && list.length < 5 && prevCount > 0)
+      ? '<button class="btn-light" data-mprev style="margin-top:14px;height:44px;font-size:13.5px">' +
+        (isEn ? ('← View ' + prevCount + ' entries from ' + getMonths()[pm] + ' ' + py) : ('← আগের মাসে (' + getMonths()[pm] + ' ' + py + ') ' + prevCount + 'টি হিসাব দেখুন')) +
+        '</button>'
+      : '';
+
     if (!S.entries.length) {
       box.innerHTML = '<div class="empty"><b>' + T('noTxTitle') + '</b>' + T('noTxSub') + '</div>';
       return;
     }
     if (!list.length) {
-      var isEn = window.I18n && window.I18n.lang() === 'en';
-      box.innerHTML = '<div class="empty"><b>' + (q ? T('noMatch') : (ui.scope === 'day' ? (isEn ? 'No entries on ' + dayLabel(ui.date) : dayLabel(ui.date) + ' কোনো লেনদেন নেই') : T('noTxTitle'))) + '</b></div>';
+      box.innerHTML = '<div class="empty"><b>' + (q ? T('noMatch') : (ui.scope === 'day' ? (isEn ? 'No entries on ' + dayLabel(ui.date) : dayLabel(ui.date) + ' কোনো লেনদেন নেই') : T('noTxTitle'))) + '</b>' + prevHint + '</div>';
       return;
     }
     var byDay = {};
@@ -436,7 +445,7 @@
       }
       html += txRowHTML(e);
     });
-    box.innerHTML = html;
+    box.innerHTML = html + prevHint;
   }
 
   /* =================================================================
